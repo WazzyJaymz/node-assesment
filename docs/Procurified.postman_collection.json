@@ -1,0 +1,714 @@
+{
+  "info": {
+    "_postman_id": "f2b1a3c8-1234-4f01-9a2c-procurified0001",
+    "name": "Procurified Backend Assessment",
+    "description": "End-to-end requests for the Procurified Senior Backend Engineer assessment.\n\n**Setup**\n1. Start the API:    `npm run dev`\n2. Import the companion environment file `docs/Procurified.local.postman_environment.json` and select it from the top-right environment picker. It provides `base_url` (default `http://localhost:3000`) and the per-tenant token variables.\n3. Run \"0. Sanity & Tokens / Mint Acme dev token\" — its test script auto-stores the JWT into the `tokenAcme` and `token` environment variables.\n4. (Optional) Run \"Mint Globex dev token\" to populate `tokenGlobex` for multi-tenancy tests.\n5. Send any other request — they all use `Authorization: Bearer {{token}}` from the collection-level auth.\n\nTo flip the whole collection between tenants, edit the `token` variable (Environment tab) to either `{{tokenAcme}}` or `{{tokenGlobex}}`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "tokenAcme",
+      "value": "",
+      "type": "string",
+      "description": "JWT for accountId=1 (Acme). Auto-set by the 'Mint Acme dev token' request."
+    },
+    {
+      "key": "tokenGlobex",
+      "value": "",
+      "type": "string",
+      "description": "JWT for accountId=2 (Globex). Auto-set by the 'Mint Globex dev token' request."
+    },
+    {
+      "key": "token",
+      "value": "{{tokenAcme}}",
+      "type": "string",
+      "description": "Active token used by collection-level Bearer auth. Change to {{tokenGlobex}} to act as Globex."
+    },
+    {
+      "key": "newCalcId",
+      "value": "",
+      "type": "string",
+      "description": "Captured by 'Create calculation' so 'Evaluate created calculation' can reuse it."
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Sanity & Tokens",
+      "item": [
+        {
+          "name": "Health probe (no auth)",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Only fully public route. Expect 200 `{\"status\":\"ok\"}`."
+          }
+        },
+        {
+          "name": "Mint Acme dev token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('returns a JWT', () => pm.expect(body.token).to.be.a('string'));",
+                  "pm.environment.set('tokenAcme', body.token);",
+                  "pm.environment.set('token', body.token);",
+                  "pm.collectionVariables.set('tokenAcme', body.token);",
+                  "pm.collectionVariables.set('token', body.token);",
+                  "console.log('Acme token cached into {{tokenAcme}} and {{token}}');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": 1,\n  \"userId\": \"demo-acme\",\n  \"role\": \"member\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/dev-token",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "dev-token"
+              ]
+            },
+            "description": "Dev-only mint (DEV_TOKEN_ENABLED=true required). Test script stores the token into both `tokenAcme` and the active `token` so every other request 'just works'."
+          }
+        },
+        {
+          "name": "Mint Globex dev token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('returns a JWT', () => pm.expect(body.token).to.be.a('string'));",
+                  "pm.environment.set('tokenGlobex', body.token);",
+                  "pm.collectionVariables.set('tokenGlobex', body.token);",
+                  "console.log('Globex token cached into {{tokenGlobex}}');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": 2,\n  \"userId\": \"demo-globex\",\n  \"role\": \"member\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/dev-token",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "dev-token"
+              ]
+            },
+            "description": "Mints a JWT for Globex (accountId=2) and caches it into `tokenGlobex` for the cross-tenant tests below."
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Problem 1 — Resource Lineage",
+      "description": "Spec: getLineage(id=3) must return [1, 2].",
+      "item": [
+        {
+          "name": "Spec example: lineage of resource 3",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/resources/3/lineage",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "resources",
+                "3",
+                "lineage"
+              ]
+            },
+            "description": "Expect 200 with `{ id: 3, lineage: [1, 2] }`."
+          }
+        },
+        {
+          "name": "Root resource (empty lineage)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/resources/1/lineage",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "resources",
+                "1",
+                "lineage"
+              ]
+            },
+            "description": "Resource 1 has no parent. Expect `lineage: []`."
+          }
+        },
+        {
+          "name": "Sibling branch: resource 4",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/resources/4/lineage",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "resources",
+                "4",
+                "lineage"
+              ]
+            },
+            "description": "Resource 4 was cloned from resource 1. Expect `lineage: [1]`."
+          }
+        },
+        {
+          "name": "404 — unknown resource",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/resources/999/lineage",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "resources",
+                "999",
+                "lineage"
+              ]
+            },
+            "description": "Expect 404 E_NOT_FOUND."
+          }
+        },
+        {
+          "name": "Multi-tenancy: Acme cannot see Globex resource 100",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAcme}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/resources/100/lineage",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "resources",
+                "100",
+                "lineage"
+              ]
+            },
+            "description": "Expect 404 — RLS + explicit accountId filter hide cross-tenant rows."
+          }
+        },
+        {
+          "name": "Multi-tenancy: Globex CAN see resource 100",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenGlobex}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/resources/100/lineage",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "resources",
+                "100",
+                "lineage"
+              ]
+            },
+            "description": "Expect 200 with empty lineage (root resource for Globex)."
+          }
+        },
+        {
+          "name": "401 — missing token",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{base_url}}/resources/3/lineage",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "resources",
+                "3",
+                "lineage"
+              ]
+            },
+            "description": "Expect 401 E_401."
+          }
+        },
+        {
+          "name": "400 — non-numeric id",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/resources/abc/lineage",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "resources",
+                "abc",
+                "lineage"
+              ]
+            },
+            "description": "Zod rejects before the controller. Expect 400 with `details` array."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Problem 2A — Expression Evaluation",
+      "description": "Spec example: '{ \"id\": 1, \"name\": \"baseRate\" } + 10 * 2'  →  22.5",
+      "item": [
+        {
+          "name": "Read calculation 1 (seeded)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/calculations/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "calculations",
+                "1"
+              ]
+            },
+            "description": "Returns the seeded calculation with `calculatedValue: \"22.5\"`."
+          }
+        },
+        {
+          "name": "Re-evaluate calculation 1 → 22.5",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/calculations/1/evaluate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "calculations",
+                "1",
+                "evaluate"
+              ]
+            },
+            "description": "Re-runs the full evaluation pipeline. Expect `{ id: 1, calculatedValue: 22.5 }`."
+          }
+        },
+        {
+          "name": "Compound calculation 2 → 30",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/calculations/2/evaluate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "calculations",
+                "2",
+                "evaluate"
+              ]
+            },
+            "description": "baseRate * multiplier + 5  =  2.5 * 10 + 5  =  30."
+          }
+        },
+        {
+          "name": "Create calculation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const body = pm.response.json();",
+                  "pm.test('returns a numeric id', () => pm.expect(body.id).to.be.a('number'));",
+                  "pm.collectionVariables.set('newCalcId', body.id);",
+                  "console.log('newCalcId =', body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Doubled Base Rate\",\n  \"expression\": \"{ \\\"id\\\": 1, \\\"name\\\": \\\"baseRate\\\" } * 2\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/calculations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "calculations"
+              ]
+            },
+            "description": "Captures the new id into `newCalcId` so the next request can chain off it."
+          }
+        },
+        {
+          "name": "Evaluate created calculation",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/calculations/{{newCalcId}}/evaluate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "calculations",
+                "{{newCalcId}}",
+                "evaluate"
+              ]
+            },
+            "description": "baseRate * 2  =  2.5 * 2  =  5. Run 'Create calculation' first."
+          }
+        },
+        {
+          "name": "400 — unknown variable id",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Bad Reference\",\n  \"expression\": \"{ \\\"id\\\": 9999, \\\"name\\\": \\\"ghost\\\" } + 1\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/calculations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "calculations"
+              ]
+            },
+            "description": "Expect 400 E_UNKNOWN_VARIABLE."
+          }
+        },
+        {
+          "name": "400 — hostile expression rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Hostile\",\n  \"expression\": \"{ \\\"id\\\": 1, \\\"name\\\": \\\"baseRate\\\" } + constructor('return process')()\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/calculations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "calculations"
+              ]
+            },
+            "description": "Math security regression — AST whitelist + parser reject this. Expect 400."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Problem 2B — recalculate(variableId)",
+      "description": "Updating a variable must asynchronously recompute every dependent calculation.",
+      "item": [
+        {
+          "name": "1. Set baseRate (id=1) = 4",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": 4\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/variables/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "variables",
+                "1"
+              ]
+            },
+            "description": "Triggers `variable.updated` → recalculation pipeline. Watch the dev server logs."
+          }
+        },
+        {
+          "name": "2. Confirm calc 1 = 24",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/calculations/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "calculations",
+                "1"
+              ]
+            },
+            "description": "Simple Sum:  4 + 10 * 2  =  24."
+          }
+        },
+        {
+          "name": "3. Confirm calc 2 = 45",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/calculations/2",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "calculations",
+                "2"
+              ]
+            },
+            "description": "Compound:  4 * 10 + 5  =  45."
+          }
+        },
+        {
+          "name": "4. Reset baseRate = 2.5",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": 2.5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/variables/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "variables",
+                "1"
+              ]
+            },
+            "description": "Restores the spec example so subsequent runs reproduce 22.5."
+          }
+        },
+        {
+          "name": "400 — non-finite value rejected",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": \"not-a-number\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/variables/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "variables",
+                "1"
+              ]
+            },
+            "description": "Zod schema requires a finite number. Expect 400."
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Cross-Tenant Isolation",
+      "description": "Two layers — Postgres RLS + explicit `account_id = $X` filters in every repo query.",
+      "item": [
+        {
+          "name": "Acme tries Globex's variable 3 → 404",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAcme}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/variables/3",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "variables",
+                "3"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Globex reads its variable 3 → 200",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenGlobex}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/variables/3",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "variables",
+                "3"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Globex evaluates Acme's calc 1 → 404",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenGlobex}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/calculations/1/evaluate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "calculations",
+                "1",
+                "evaluate"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
